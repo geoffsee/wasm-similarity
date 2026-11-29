@@ -13,6 +13,14 @@ const MAX_ROWS: u64 = 1 << f64::MANTISSA_DIGITS;
 /// Scoring metric for a streaming top-k search.
 #[wasm_bindgen]
 #[derive(Clone, Copy, Default)]
+/// ```rust
+/// use wasm_similarity::{TopK, TopKMetric};
+///
+/// let mut search = TopK::new(Box::new([0.0, 0.0]), 1.0, Some(TopKMetric::EuclideanDistance)).unwrap();
+/// search.add_batch(&[3.0, 4.0]).unwrap();
+/// assert_eq!(search.results(), [5.0, 0.0]);
+/// ```
+///
 pub enum TopKMetric {
     #[default]
     CosineDistance,
@@ -58,6 +66,16 @@ impl PartialEq for ScoredRow {
 
 impl Eq for ScoredRow {}
 
+/// ```rust
+/// use wasm_similarity::TopK;
+///
+/// let mut search = TopK::new(Box::new([1.0, 0.0]), 2.0, None).unwrap();
+/// for batch in [[0.0, 1.0, 1.0, 0.0], [-1.0, 0.0, 2.0, 0.0]] {
+///     search.add_batch(&batch).unwrap();
+/// }
+/// assert_eq!(search.results(), [0.0, 1.0, 0.0, 3.0]);
+/// ```
+///
 /// Ranks vectors batch by batch, retaining the query and at most `k` matches.
 #[wasm_bindgen]
 pub struct TopK {
@@ -70,6 +88,13 @@ pub struct TopK {
 
 #[wasm_bindgen]
 impl TopK {
+    /// ```rust
+    /// use wasm_similarity::TopK;
+    ///
+    /// let search = TopK::new(Box::new([1.0, 0.0]), 2.0, None).unwrap();
+    /// assert!(search.results().is_empty());
+    /// ```
+    ///
     /// Starts a search with a nonempty query and an unsigned 32-bit integer `k`.
     /// Cosine distance is used when `metric` is omitted.
     #[wasm_bindgen(constructor)]
@@ -92,6 +117,15 @@ impl TopK {
         })
     }
 
+    /// ```rust
+    /// use wasm_similarity::TopK;
+    ///
+    /// let mut search = TopK::new(Box::new([1.0, 0.0]), 2.0, None).unwrap();
+    /// // Two vectors of dimension two.
+    /// search.add_batch(&[0.0, 1.0, 1.0, 0.0]).unwrap();
+    /// assert_eq!(search.results(), [0.0, 1.0, 1.0, 0.0]);
+    /// ```
+    ///
     /// Adds row-major vectors. The batch length must be a multiple of the query dimension.
     #[wasm_bindgen(js_name = addBatch)]
     pub fn add_batch(&mut self, flat: &[f64]) -> Result<(), JsError> {
@@ -121,6 +155,17 @@ impl TopK {
         Ok(())
     }
 
+    /// ```rust
+    /// use wasm_similarity::TopK;
+    ///
+    /// let mut search = TopK::new(Box::new([1.0, 0.0]), 2.0, None).unwrap();
+    /// search.add_batch(&[1.0, 0.0]).unwrap();
+    /// search.add_batch(&[2.0, 0.0]).unwrap();
+    /// let ranked = search.results();
+    /// let matches: Vec<_> = ranked.chunks_exact(2).map(|pair| (pair[0], pair[1] as u64)).collect();
+    /// assert_eq!(matches, [(0.0, 0), (0.0, 1)]);
+    /// ```
+    ///
     /// Returns the current `[score, index, ...]` pairs in best-first order.
     /// Equal scores are ordered by their zero-based row position across all batches.
     pub fn results(&self) -> Vec<f64> {

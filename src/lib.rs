@@ -1,3 +1,16 @@
+//! ```rust
+//! use wasm_similarity::TopK;
+//!
+//! let mut search = TopK::new(Box::new([1.0, 0.0]), 2.0, None).unwrap();
+//! for batch in [[0.0, 1.0, 1.0, 0.0], [-1.0, 0.0, 2.0, 0.0]] {
+//!     search.add_batch(&batch).unwrap();
+//! }
+//! assert_eq!(search.results(), [0.0, 1.0, 0.0, 3.0]);
+//! ```
+//!
+//! Compare two vectors with [cosine_similarity], rank a flat batch with
+//! [cosine_distance_dataspace], or keep the best matches across batches with [TopK].
+
 mod metrics;
 mod top_k;
 mod utils;
@@ -8,6 +21,11 @@ use std::cmp::Ordering;
 use std::collections::HashSet;
 use wasm_bindgen::prelude::*;
 
+/// ```rust,no_run
+/// // Call from a WebAssembly host with a console.
+/// wasm_similarity::greet();
+/// ```
+///
 /// Displays a greeting in the console. Useful for verifying the WASM module loads correctly.
 #[wasm_bindgen]
 pub fn greet() {
@@ -18,12 +36,26 @@ pub fn greet() {
 // Memory management for zero-copy hot paths
 // ---------------------------------------------------------------------------
 
+/// ```rust,no_run
+/// // Run on WebAssembly to get the module’s memory object.
+/// let memory = wasm_similarity::wasm_memory();
+/// assert!(memory.is_object());
+/// ```
+///
 /// Returns the WASM linear memory object for direct buffer access.
 #[wasm_bindgen]
 pub fn wasm_memory() -> JsValue {
     wasm_bindgen::memory()
 }
 
+/// ```rust
+/// use wasm_similarity::{alloc_f64, dealloc_f64};
+///
+/// let buffer = alloc_f64(2);
+/// assert!(!buffer.is_null());
+/// dealloc_f64(buffer, 2);
+/// ```
+///
 /// Allocate a buffer of `len` f64 values in WASM linear memory.
 /// Returns the byte offset (pointer). Caller must eventually call `dealloc_f64`.
 #[wasm_bindgen]
@@ -32,6 +64,15 @@ pub fn alloc_f64(len: usize) -> *mut f64 {
     unsafe { std::alloc::alloc(layout) as *mut f64 }
 }
 
+/// ```rust
+/// use wasm_similarity::{alloc_f64, dealloc_f64};
+///
+/// let len = 2;
+/// let buffer = alloc_f64(len);
+/// assert!(!buffer.is_null());
+/// dealloc_f64(buffer, len);
+/// ```
+///
 /// Free a buffer previously allocated with `alloc_f64`.
 #[wasm_bindgen]
 pub fn dealloc_f64(ptr: *mut f64, len: usize) {
@@ -41,6 +82,14 @@ pub fn dealloc_f64(ptr: *mut f64, len: usize) {
     }
 }
 
+/// ```rust
+/// use wasm_similarity::cosine_similarity_raw;
+///
+/// let a = [1.0, 0.0];
+/// let b = [1.0, 0.0];
+/// assert_eq!(cosine_similarity_raw(a.as_ptr(), a.len(), b.as_ptr(), b.len()), 1.0);
+/// ```
+///
 /// Cosine similarity operating on raw pointers into WASM linear memory.
 /// Use with `alloc_f64` + direct memory writes to avoid per-call copy overhead.
 #[wasm_bindgen]
@@ -55,6 +104,14 @@ pub fn cosine_similarity_raw(
     metrics::cosine_similarity(a, b)
 }
 
+/// ```rust
+/// use wasm_similarity::cosine_distance_raw;
+///
+/// let a = [1.0, 0.0];
+/// let b = [0.0, 1.0];
+/// assert_eq!(cosine_distance_raw(a.as_ptr(), a.len(), b.as_ptr(), b.len()), 1.0);
+/// ```
+///
 /// Cosine distance operating on raw pointers into WASM linear memory.
 #[wasm_bindgen]
 pub fn cosine_distance_raw(
@@ -68,6 +125,14 @@ pub fn cosine_distance_raw(
     metrics::cosine_distance(a, b)
 }
 
+/// ```rust
+/// use wasm_similarity::euclidean_distance_raw;
+///
+/// let a = [0.0, 0.0];
+/// let b = [3.0, 4.0];
+/// assert_eq!(euclidean_distance_raw(a.as_ptr(), a.len(), b.as_ptr(), b.len()), 5.0);
+/// ```
+///
 /// Euclidean distance operating on raw pointers into WASM linear memory.
 #[wasm_bindgen]
 pub fn euclidean_distance_raw(
@@ -81,6 +146,14 @@ pub fn euclidean_distance_raw(
     metrics::euclidean_distance(a, b)
 }
 
+/// ```rust
+/// use wasm_similarity::squared_euclidean_distance_raw;
+///
+/// let a = [0.0, 0.0];
+/// let b = [3.0, 4.0];
+/// assert_eq!(squared_euclidean_distance_raw(a.as_ptr(), a.len(), b.as_ptr(), b.len()), 25.0);
+/// ```
+///
 /// Squared Euclidean distance operating on raw pointers into WASM linear memory.
 #[wasm_bindgen]
 pub fn squared_euclidean_distance_raw(
@@ -98,6 +171,12 @@ pub fn squared_euclidean_distance_raw(
 // Scalar metric exports
 // ---------------------------------------------------------------------------
 
+/// ```rust
+/// use wasm_similarity::cosine_similarity;
+///
+/// assert_eq!(cosine_similarity(&[1.0, 0.0], &[1.0, 0.0]), 1.0);
+/// ```
+///
 /// Computes the cosine similarity between two vectors, returning a value in [-1, 1].
 /// Returns NaN if vectors differ in length or have zero magnitude.
 #[wasm_bindgen]
@@ -105,6 +184,12 @@ pub fn cosine_similarity(slice_a: &[f64], slice_b: &[f64]) -> f64 {
     metrics::cosine_similarity(slice_a, slice_b)
 }
 
+/// ```rust
+/// use wasm_similarity::cosine_distance;
+///
+/// assert_eq!(cosine_distance(&[1.0, 0.0], &[0.0, 1.0]), 1.0);
+/// ```
+///
 /// Computes the cosine distance between two vectors, returning a value in [0, 2].
 /// Returns NaN if vectors differ in length or have zero magnitude.
 #[wasm_bindgen]
@@ -112,6 +197,12 @@ pub fn cosine_distance(slice_a: &[f64], slice_b: &[f64]) -> f64 {
     metrics::cosine_distance(slice_a, slice_b)
 }
 
+/// ```rust
+/// use wasm_similarity::euclidean_distance;
+///
+/// assert_eq!(euclidean_distance(&[0.0, 0.0], &[3.0, 4.0]), 5.0);
+/// ```
+///
 /// Computes the Euclidean distance between two vectors, returning a value ≥ 0.
 /// Returns NaN if vectors differ in length.
 #[wasm_bindgen]
@@ -119,6 +210,12 @@ pub fn euclidean_distance(slice_a: &[f64], slice_b: &[f64]) -> f64 {
     metrics::euclidean_distance(slice_a, slice_b)
 }
 
+/// ```rust
+/// use wasm_similarity::squared_euclidean_distance;
+///
+/// assert_eq!(squared_euclidean_distance(&[0.0, 0.0], &[3.0, 4.0]), 25.0);
+/// ```
+///
 /// Computes the squared Euclidean distance between two vectors, returning a value ≥ 0.
 /// Returns NaN if vectors differ in length.
 #[wasm_bindgen]
@@ -126,6 +223,12 @@ pub fn squared_euclidean_distance(slice_a: &[f64], slice_b: &[f64]) -> f64 {
     metrics::squared_euclidean_distance(slice_a, slice_b)
 }
 
+/// ```rust
+/// use wasm_similarity::hit_rate;
+///
+/// assert_eq!(hit_rate(&[10.0, 20.0], &[11.0, 23.0], 1.0), 0.5);
+/// ```
+///
 /// Computes the hit rate between actual and predicted values within a tolerance, returning a value in [0, 1].
 /// Returns NaN if vectors differ in length.
 #[wasm_bindgen]
@@ -133,6 +236,12 @@ pub fn hit_rate(actual: &[f64], predicted: &[f64], tolerance: f64) -> f64 {
     metrics::hit_rate(actual, predicted, tolerance)
 }
 
+/// ```rust
+/// use wasm_similarity::overshoot_rate;
+///
+/// assert_eq!(overshoot_rate(&[10.0, 20.0], &[11.0, 23.0], 1.0), 0.5);
+/// ```
+///
 /// Computes the overshoot rate between actual and predicted values within a tolerance, returning a value in [0, 1].
 /// Returns NaN if vectors differ in length.
 #[wasm_bindgen]
@@ -140,6 +249,12 @@ pub fn overshoot_rate(actual: &[f64], predicted: &[f64], tolerance: f64) -> f64 
     metrics::overshoot_rate(actual, predicted, tolerance)
 }
 
+/// ```rust
+/// use wasm_similarity::jaccard_index;
+///
+/// assert_eq!(jaccard_index(&[1, 2], &[2, 3]), 1.0 / 3.0);
+/// ```
+///
 /// Computes the Jaccard index between two arrays treated as sets (duplicates ignored), returning a value in [0, 1].
 #[wasm_bindgen]
 pub fn jaccard_index(slice_a: &[i32], slice_b: &[i32]) -> f64 {
@@ -152,6 +267,15 @@ pub fn jaccard_index(slice_a: &[i32], slice_b: &[i32]) -> f64 {
 // Dataspace exports (typed arrays, zero-copy)
 // ---------------------------------------------------------------------------
 
+/// ```rust
+/// use wasm_similarity::cosine_similarity_dataspace;
+///
+/// let rows = [0.0, 1.0, 1.0, 0.0];
+/// let query = [1.0, 0.0];
+/// let ranked = cosine_similarity_dataspace(&rows, 2, 2, &query);
+/// assert_eq!(ranked, [1.0, 1.0]);
+/// ```
+///
 /// Computes cosine similarity scores for each vector against a query vector.
 /// `text_vectors_flat` is a row-major flattened array of `num_vectors` vectors each of length `dim`.
 /// Returns a flat `Float64Array` of interleaved `[score0, index0, score1, index1, ...]`
@@ -166,6 +290,15 @@ pub fn cosine_similarity_dataspace(
     rank_vector_dataspace::<CosineSimMetric>(text_vectors_flat, num_vectors, dim, query_vector)
 }
 
+/// ```rust
+/// use wasm_similarity::cosine_distance_dataspace;
+///
+/// let rows = [0.0, 1.0, 1.0, 0.0];
+/// let query = [1.0, 0.0];
+/// let ranked = cosine_distance_dataspace(&rows, 2, 2, &query);
+/// assert_eq!(ranked, [0.0, 1.0, 1.0, 0.0]);
+/// ```
+///
 /// Computes cosine distance scores for each vector against a query vector.
 /// Returns `[score0, index0, score1, index1, ...]` sorted ascending by score.
 #[wasm_bindgen]
@@ -178,6 +311,15 @@ pub fn cosine_distance_dataspace(
     rank_vector_dataspace::<CosineDistMetric>(text_vectors_flat, num_vectors, dim, query_vector)
 }
 
+/// ```rust
+/// use wasm_similarity::euclidean_distance_dataspace;
+///
+/// let rows = [3.0, 4.0, 0.0, 0.0];
+/// let query = [0.0, 0.0];
+/// let ranked = euclidean_distance_dataspace(&rows, 2, 2, &query);
+/// assert_eq!(ranked, [0.0, 1.0, 5.0, 0.0]);
+/// ```
+///
 /// Computes euclidean distance scores for each vector against a query vector.
 /// Returns `[score0, index0, score1, index1, ...]` sorted ascending by score.
 #[wasm_bindgen]
@@ -190,6 +332,15 @@ pub fn euclidean_distance_dataspace(
     rank_vector_dataspace::<EuclideanMetric>(text_vectors_flat, num_vectors, dim, query_vector)
 }
 
+/// ```rust
+/// use wasm_similarity::squared_euclidean_distance_dataspace;
+///
+/// let rows = [3.0, 4.0, 0.0, 0.0];
+/// let query = [0.0, 0.0];
+/// let ranked = squared_euclidean_distance_dataspace(&rows, 2, 2, &query);
+/// assert_eq!(ranked, [0.0, 1.0, 25.0, 0.0]);
+/// ```
+///
 /// Computes squared euclidean distance scores for each vector against a query vector.
 /// Returns `[score0, index0, score1, index1, ...]` sorted ascending by score.
 #[wasm_bindgen]
@@ -207,6 +358,13 @@ pub fn squared_euclidean_distance_dataspace(
     )
 }
 
+/// ```rust
+/// use wasm_similarity::jaccard_index_dataspace;
+///
+/// let sets = [3, 4, 1, 2];
+/// assert_eq!(jaccard_index_dataspace(&[1, 2], &sets, 2, 2), [1.0, 1.0, 0.0, 0.0]);
+/// ```
+///
 /// Computes Jaccard index scores for each set in `sets_b_flat` against `set_a`.
 /// `sets_b_flat` is a flattened array of `num_sets` sets each of length `set_size`.
 /// Returns `[score0, index0, score1, index1, ...]` sorted descending by score.
