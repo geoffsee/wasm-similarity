@@ -133,6 +133,36 @@ const result = jaccard_index_dataspace(setA, setsB, 2, 3);
 // result: Float64Array [0.5, 0, 0.0, 1] — set 0 scores 0.5, set 1 scores 0.0
 ```
 
+### Streaming top-k
+
+Use `TopK` when vectors arrive in batches from a database or file. Pass each
+batch as a row-major `Float64Array`. The query sets the vector dimension, and
+each batch must contain whole vectors. The ranker retains the query and at most
+`k` matches between calls. Each `addBatch` call copies its batch into WASM for scoring.
+
+```typescript
+import { TopK } from "wasm-similarity";
+
+const search = new TopK(new Float64Array([1, 0]), 2);
+try {
+  search.addBatch(new Float64Array([0, 1, 1, 0]));
+  search.addBatch(new Float64Array([-1, 0, 2, 0]));
+  console.log(search.results()); // Float64Array [0, 1, 0, 3]
+} finally {
+  search.free();
+}
+```
+
+`results()` returns a snapshot of `[score, index, ...]` pairs in best-first order.
+Indices are zero-based across all batches, including rows skipped for invalid
+scores. Equal scores favor the earlier row. Call `results()` at any point and
+`free()` when the search is finished.
+
+Cosine distance is the default. Pass `TopKMetric.CosineSimilarity`,
+`TopKMetric.EuclideanDistance`, or `TopKMetric.SquaredEuclideanDistance` as the
+third argument to choose another metric. The filters match the dataspace
+functions. Scores must be finite, and cosine similarity keeps positive scores.
+
 ## Benchmarks
 
 Measured on Node.js with `Float64Array` inputs on both sides for a fair comparison. All vectors are dim=3072 (OpenAI embedding size). See [issue #3](https://github.com/geoffsee/wasm-similarity/issues/3) for full methodology and analysis.
@@ -222,8 +252,8 @@ WASM_TARGET=wasm64-unknown-unknown node --test tests/package.test.mjs
 The build compiles the standard library using `-Z build-std=std,panic_abort`
 and enables wasm-bindgen multivalue returns for the batch APIs. It writes
 the package to `pkg-wasm64/`, alongside the default `pkg/` output.
-If `wasm-opt` is installed, it must support memory64. Use `WASM64_TOOLCHAIN`
-to select a specific nightly toolchain.
+If `wasm-opt` is installed, it must support memory64 and 64-bit tables.
+Use `WASM64_TOOLCHAIN` to select a specific nightly toolchain.
 
 Each release builds and tests both targets, publishing wasm32 under `latest`
 and wasm64 under `wasm64`, with version `<version>-wasm64`. To preview a

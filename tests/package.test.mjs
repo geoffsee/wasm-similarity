@@ -54,3 +54,67 @@ test('SimilarityContext supports all metrics, buffer reuse, and freeing', () => 
     context.free();
   }
 });
+
+test('TopK matches full ranking for each metric across batches', () => {
+  const query = new Float64Array([1, 0]);
+  const candidates = new Float64Array([0, 3, NaN, 0, -1, 0, 2, 1, 1, 0, 1, 2, 3, 4, 0, 0]);
+  const k = 3;
+  const metrics = [
+    [api.TopKMetric.CosineDistance, api.cosine_distance_dataspace],
+    [api.TopKMetric.CosineSimilarity, api.cosine_similarity_dataspace],
+    [api.TopKMetric.EuclideanDistance, api.euclidean_distance_dataspace],
+    [api.TopKMetric.SquaredEuclideanDistance, api.squared_euclidean_distance_dataspace],
+  ];
+
+  for (const [metric, fullRanking] of metrics) {
+    const search = new api.TopK(query, k, metric);
+    try {
+      assert.deepEqual(search.results(), new Float64Array());
+      search.addBatch(candidates.subarray(0, 4));
+      search.addBatch(new Float64Array());
+      search.addBatch(candidates.subarray(4, 10));
+      search.addBatch(candidates.subarray(10));
+      const expected = fullRanking(candidates, candidates.length / 2, 2, query).slice(0, k * 2);
+      assert.deepEqual(search.results(), expected);
+    } finally {
+      search.free();
+    }
+  }
+});
+
+test('TopK retains the earliest ties and can continue after a rejected batch', () => {
+  const query = new Float64Array([1, 0]);
+  const search = new api.TopK(query, 2);
+  try {
+    query[0] = -1;
+    search.addBatch(new Float64Array([0, 1, 1, 0]));
+    const snapshot = search.results();
+    assert.throws(() => search.addBatch(new Float64Array([1, 0, -1])), /multiple of the query dimension/);
+    search.addBatch(new Float64Array([1, 0, 1, 0]));
+    assert.deepEqual(search.results(), new Float64Array([0, 1, 0, 2]));
+    assert.deepEqual(snapshot, new Float64Array([0, 1, 1, 0]));
+  } finally {
+    search.free();
+  }
+});
+
+test('TopK validates its query dimension and result limit', () => {
+  const query = new Float64Array([1]);
+  assert.throws(() => new api.TopK(new Float64Array(), 1), /at least one dimension/);
+  for (const k of [-1, 0.5, NaN, Infinity, 2 ** 32]) {
+    assert.throws(() => new api.TopK(query, k), /k must be an integer/);
+  }
+
+  const empty = new api.TopK(query, 0);
+  const large = new api.TopK(query, 2 ** 32 - 1);
+  try {
+    const candidates = new Float64Array([0, -1, 1]);
+    empty.addBatch(candidates);
+    large.addBatch(candidates);
+    assert.deepEqual(empty.results(), new Float64Array());
+    assert.deepEqual(large.results(), new Float64Array([0, 2, 2, 1]));
+  } finally {
+    empty.free();
+    large.free();
+  }
+});
