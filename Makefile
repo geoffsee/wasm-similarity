@@ -84,8 +84,8 @@ build:
 		--typescript
 	@if command -v wasm-opt >/dev/null 2>&1; then \
 		echo "[build] Optimizing with wasm-opt..."; \
-		wasm-opt -O3 --enable-bulk-memory $(WASM_OPT_FLAGS) "$(PKG_DIR)/wasm_similarity_bg.wasm" \
-			-o "$(PKG_DIR)/wasm_similarity_bg.wasm"; \
+		wasm-opt -O3 --enable-bulk-memory --enable-nontrapping-float-to-int $(WASM_OPT_FLAGS) \
+			"$(PKG_DIR)/wasm_similarity_bg.wasm" -o "$(PKG_DIR)/wasm_similarity_bg.wasm"; \
 	else \
 		echo "[build] wasm-opt not found, skipping optimization"; \
 	fi
@@ -93,6 +93,10 @@ build:
 	@cp "$(TEMPLATES)/wasm_similarity.js" "$(PKG_DIR)/wasm_similarity.js"
 	@cp "$(TEMPLATES)/similarity_context.js" "$(PKG_DIR)/similarity_context.js"
 	@cp "$(TEMPLATES)/similarity_context.d.ts" "$(PKG_DIR)/similarity_context.d.ts"
+	@# Keep TypeScript declarations usable with libraries that lack Symbol.dispose.
+	@sed '/^[[:space:]]*\[Symbol\.dispose\](): void;$$/d' "$(PKG_DIR)/wasm_similarity.d.ts" \
+		> "$(PKG_DIR)/wasm_similarity.d.ts.tmp"
+	@mv "$(PKG_DIR)/wasm_similarity.d.ts.tmp" "$(PKG_DIR)/wasm_similarity.d.ts"
 	@echo "export { SimilarityContext } from './similarity_context.js';" >> "$(PKG_DIR)/wasm_similarity.d.ts"
 	@printf '%s\n' \
 		'{' \

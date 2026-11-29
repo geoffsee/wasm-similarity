@@ -1,5 +1,8 @@
 mod metrics;
+mod top_k;
 mod utils;
+
+pub use top_k::{TopK, TopKMetric};
 
 use std::cmp::Ordering;
 use std::collections::HashSet;
